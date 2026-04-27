@@ -8,31 +8,30 @@ from aiogram.types import (
     ReplyKeyboardRemove,
 )
 
-from bot.config import get_bot_username
-from bot.data.restaurants import get_restaurant, list_restaurants
+from bot.config import Settings, get_settings
 
 router = Router()
 
 
-def build_actions_keyboard(manager_username: str, booking_url: str) -> InlineKeyboardMarkup:
+def build_actions_keyboard(settings: Settings) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
                     text="Связаться с рестораном",
-                    url=f"https://t.me/{manager_username}",
+                    url=f"https://t.me/{settings.manager_username}",
                 )
             ],
             [
                 InlineKeyboardButton(
                     text="Забронировать стол",
-                    url=booking_url,
+                    url=settings.booking_url,
                 )
             ],
             [
                 InlineKeyboardButton(
                     text="Общий бот Комитет",
-                    url="https://t.me/Komitet_rest_bot",
+                    url=settings.common_bot_url,
                 )
             ],
         ]
@@ -41,73 +40,46 @@ def build_actions_keyboard(manager_username: str, booking_url: str) -> InlineKey
 
 @router.message(CommandStart())
 async def start_handler(message: Message, command: CommandObject) -> None:
+    settings = get_settings()
     name = message.from_user.first_name if message.from_user else "друг"
     slug = (command.args or "").strip().lower()
 
-    await message.answer(" ", reply_markup=ReplyKeyboardRemove())
+    cleanup_message = await message.answer(
+        "Обновляю интерфейс…",
+        reply_markup=ReplyKeyboardRemove(),
+    )
+    await cleanup_message.delete()
 
-    if slug:
-        restaurant = get_restaurant(slug)
-        if not restaurant:
-            await message.answer(
-                "Не нашел ресторан по этой ссылке. Используй /restaurants для списка ресторанов.",
-            )
-            return
-
-        keyboard = build_actions_keyboard(
-            manager_username=restaurant.manager_username,
-            booking_url=restaurant.booking_url,
-        )
+    if slug and slug != settings.brand_slug:
         await message.answer(
             f"Привет, {name}!\n"
-            "Ты в боте паба Брюссель, выбери нужное действие ниже.",
-            reply_markup=keyboard,
+            "Эта ссылка относится к другому ресторану, но ты уже в нужном боте.",
         )
-        return
 
-    restaurant = get_restaurant("brussels")
-    if restaurant:
-        keyboard = build_actions_keyboard(
-            manager_username=restaurant.manager_username,
-            booking_url=restaurant.booking_url,
-        )
-        await message.answer(
-            f"Привет, {name}!\n"
-            "Ты в боте паба Брюссель, выбери нужное действие ниже.",
-            reply_markup=keyboard,
-        )
-        return
-
-    await message.answer(f"Привет, {name}!\nЯ готов к работе.")
+    keyboard = build_actions_keyboard(settings)
+    await message.answer(
+        f"Привет, {name}!\n"
+        f"Ты в боте {settings.brand_name}, выбери нужное действие ниже.",
+        reply_markup=keyboard,
+    )
 
 
 @router.message(Command("help"))
 async def help_handler(message: Message) -> None:
-    bot_username = get_bot_username()
+    settings = get_settings()
     await message.answer(
         "Доступные команды:\n"
         "/start — запуск бота\n"
         "/help — помощь\n"
-        "/restaurants — список ресторанов\n\n"
-        f"Также можно зайти по deeplink: t.me/{bot_username}?start=restaurant_slug"
+        "/about — о боте\n\n"
+        f"Deeplink для этого бота: t.me/{settings.bot_username}?start={settings.brand_slug}"
     )
 
 
 @router.message(Command("about"))
 async def about_handler(message: Message) -> None:
+    settings = get_settings()
     await message.answer(
-        "Это базовый шаблон на aiogram 3.\n"
-        "Его можно расширить под твою задачу: заявки, меню, оплаты, CRM и т.д."
+        f"Официальный бот {settings.brand_name}.\n"
+        "Здесь можно быстро связаться с рестораном и перейти к бронированию."
     )
-
-
-@router.message(Command("restaurants"))
-async def restaurants_handler(message: Message) -> None:
-    bot_username = get_bot_username()
-    restaurants = list_restaurants()
-    lines = ["Доступные рестораны:"]
-    for item in restaurants:
-        lines.append(
-            f"- {item.name}: t.me/{bot_username}?start={item.slug}"
-        )
-    await message.answer("\n".join(lines))
